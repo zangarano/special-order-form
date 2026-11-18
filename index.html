@@ -2056,6 +2056,7 @@ function whyBad(n){
   return '';
 }
 function tryPrint(){
+  if (saving) return;   // already saving — extra clicks do nothing
   renderPage2();   // fills each item's Room before the check
   document.querySelectorAll('.missing').forEach(n=>n.classList.remove('missing'));
   document.querySelectorAll('.f.err').forEach(n=>n.classList.remove('err'));
@@ -2474,6 +2475,28 @@ function saveFail(e){
   m.append(again, ' ', force);
 }
 function printNow(){ ORDER.printing = true; document.body.classList.add('print-ok'); realPrint(); }
+/* Stuck Print (Zach 2026-11-18). Chrome only lets a page print straight from a click, for a few seconds after it.
+   The bottom Print button sits on the review screen, whose silent checkpoint had just used up the security pass,
+   so the save waited several seconds for a new one, the click went stale, and Chrome silently ignored the print
+   (and blocks repeat prints that aren't from a click). Now: if the click has gone stale by the time SIMON
+   confirms, the form shows a "Print now" button, which is a fresh click and always prints. Print buttons are
+   locked while saving so extra clicks do nothing, and a print that never reported back can't jam the next one. */
+function printBtns(busy){
+  document.querySelectorAll('button[onclick="tryPrint()"]').forEach(b=>{
+    if (!b.dataset.label) b.dataset.label = b.textContent;
+    b.disabled = busy; b.textContent = busy ? 'Saving…' : b.dataset.label;
+  });
+}
+function printOrOffer(){
+  const ua = navigator.userActivation;
+  if (!ua || ua.isActive){ printNow(); return; }
+  const m = document.getElementById('save-msg');
+  m.className = 'save-msg no-print ok'; m.hidden = false; m.textContent = '';
+  m.append(`Saved to SIMON · ${ORDER.id} `);
+  const go = el('button',{type:'button',class:'primary',text:'Print now'});
+  go.onclick = ()=>{ go.disabled = true; saveMsg('ok', `Saved to SIMON · ${ORDER.id}`); printNow(); };
+  m.append(go); go.scrollIntoView({behavior:'smooth', block:'center'}); go.focus({preventScroll:true});
+}
 /* Silent checkpoint (Zach 2026-10-01: "save as it's written … preferably invisible"). Every time an item is
    added to the order (the review screen opens) the order goes to SIMON as a draft, marked "not printed yet".
    Nothing shows on screen either way; a checkpoint that fails is simply overtaken by the next one, and Print
@@ -2489,12 +2512,15 @@ function checkpoint(){
 }
 window.print = function(){
   if (saving) return;
-  saving = true; saveMsg('wait', `Saving ${ORDER.id} to SIMON…`);
+  /* a print that never fired afterprint (ignored by the browser, or a tablet that doesn't report it) must not
+     leave the form half in print mode */
+  if (ORDER.printing){ ORDER.printing = false; document.body.classList.remove('print-ok'); }
+  saving = true; printBtns(true); saveMsg('wait', `Saving ${ORDER.id} to SIMON…`);
   clearTimeout(cpTimer); cpAgain = false;
   /* let a checkpoint in flight finish first — both would otherwise wait on the same one-use security pass */
   Promise.resolve(cp).then(()=>saveOrder(false))
-    .then(()=>{ saveMsg('ok', `Saved to SIMON · ${ORDER.id}`); saving = false; printNow(); })
-    .catch(e=>{ saving = false; saveFail(e); });
+    .then(()=>{ saveMsg('ok', `Saved to SIMON · ${ORDER.id}`); saving = false; printBtns(false); printOrOffer(); })
+    .catch(e=>{ saving = false; printBtns(false); saveFail(e); });
 };
 /* printing from the browser menu skips the button: still try to send it, using the pass fetched at page
    load (a blank pass is always refused). What prints is the notice, not the order. */
