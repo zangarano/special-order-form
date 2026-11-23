@@ -323,7 +323,7 @@ const LEAD_TIMES = {
   'La-Z-Boy': '6–8 weeks',
   'Bassett':  '4–6 weeks',
   'England':  '4 weeks',
-  'Archbold': '4–6 weeks',
+  'Archbold': '6–8 weeks',
   };
 
 /* Fill lead time from the brands on the order (longest wins). A rep's manual edit sticks. */
@@ -2382,13 +2382,14 @@ const TURNSTILE_SITEKEY = '0x4AAAAAAFJfgPaN8S-6IJY4';   // Cloudflare Turnstile 
 const REPS = ['Angel','Barbara','Brandon','Charles','Chris','Dave','Marie','Nicole','Zach'];
 const repSel = document.getElementById('rep');
 REPS.forEach(r=>repSel.appendChild(el('option',{value:r,text:r})));
-var ORDER = {id:'', token:'', printing:false};
+var ORDER = {id:'', token:'', printing:false, saved:false};
 function newOrder(){
   const d = new Date(), p = n=>String(n).padStart(2,'0');
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no I/O/0/1 — reads cleanly off paper
   const r = crypto.getRandomValues(new Uint8Array(28));
   ORDER.id = `SO-${String(d.getFullYear()).slice(2)}${p(d.getMonth()+1)}${p(d.getDate())}-` + [...r.slice(0,4)].map(b=>A[b%32]).join('');
   ORDER.token = [...r.slice(4)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  ORDER.saved = false;   // a brand-new order needs one security pass to be created in SIMON
   document.getElementById('order-no').textContent = `Order ${ORDER.id}`;
   document.getElementById('save-msg').hidden = true;
 }
@@ -2415,12 +2416,14 @@ function tsInit(){
   if (!TURNSTILE_SITEKEY || !window.turnstile || tsWidget!==null) return;
   const box = el('div',{class:'no-print',style:'position:fixed;bottom:12px;right:12px;z-index:9'}); document.body.appendChild(box);
   tsWidget = turnstile.render(box, {sitekey:TURNSTILE_SITEKEY, appearance:'interaction-only',
-    callback:t=>{ tsCur = t; tsWaiters.splice(0).forEach(f=>f(t)); },
+    callback:t=>{ tsCur = t; tsWaiters.splice(0).forEach(f=>f(t));
+      const m = document.getElementById('save-msg'); if (m.dataset.ts && !saving){ m.hidden = true; } delete m.dataset.ts; },
     'expired-callback':()=>{ tsCur = ''; turnstile.reset(tsWidget); },
     /* a failed check used to sit dead until the page was reloaded, so every later print failed too —
        try again a few seconds later (2026-10-01) */
     'error-callback':()=>{ tsCur = ''; setTimeout(()=>{ try { turnstile.reset(tsWidget); } catch(e){} }, 3000); return true; },
-    'before-interactive-callback':()=>{ if (saving) saveMsg('wait', `Almost saved — tick the box in the bottom-right corner to finish saving ${ORDER.id}.`); }});
+    'before-interactive-callback':()=>{ saveMsg('wait', `Almost saved — tick the box in the bottom-right corner to finish saving ${ORDER.id}.`);
+      document.getElementById('save-msg').dataset.ts = '1'; }});
 }
 function tsToken(){
   if (!TURNSTILE_SITEKEY || !window.turnstile) return Promise.resolve('');
@@ -2434,18 +2437,36 @@ function tsToken(){
   });
 }
 if (TURNSTILE_SITEKEY){ const sc = document.createElement('script'); sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; sc.async = true; sc.onload = tsInit; document.head.appendChild(sc); }
+/* Saved-order fix (2026-11-23, SO-261123-GN4E). The security pass is single-use and takes seconds (sometimes a
+   "tick the box") to renew. Every save used to spend one, so once an order had been saved or printed the next
+   checkpoint took the fresh pass and Print sat on "Saving…" waiting for another, then failed. Now only the save
+   that CREATES the order in SIMON needs a pass; after that the order's own edit key is proof enough (SIMON's
+   Worker skips the check for an existing order with a matching key). If an older Worker still asks for a pass,
+   the save retries once with one. */
 async function saveOrder(keepalive, draft){
   const body = orderPayload();
   if (!body.items.length) throw new Error('no items');
   if (draft) body.draft = true;
-  body.turnstile = keepalive ? '' : await tsToken();
-  const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 15000);
-  try {
-    const r = await fetch(SIMON_SAVE_URL, {method:'POST', mode:'cors', keepalive:!!keepalive, signal:ctl.signal,
-      headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)});
-    if (!r.ok){ let m = ''; try { m = (await r.json()).error || ''; } catch(e){} throw new Error(m || `error ${r.status}`); }
-    return await r.json();
-  } finally { clearTimeout(t); }
+  const skipped = ORDER.saved || keepalive;
+  body.turnstile = skipped ? '' : await tsToken();
+  const send = async ()=>{
+    const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 15000);
+    try {
+      const r = await fetch(SIMON_SAVE_URL, {method:'POST', mode:'cors', keepalive:!!keepalive, signal:ctl.signal,
+        headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)});
+      if (!r.ok){ let m = ''; try { m = (await r.json()).error || ''; } catch(e){} throw new Error(m || `error ${r.status}`); }
+      return await r.json();
+    } finally { clearTimeout(t); }
+  };
+  const id = ORDER.id;
+  let out;
+  try { out = await send(); }
+  catch (e){
+    if (!(skipped && !keepalive && e.message==='bot check failed')) throw e;
+    body.turnstile = await tsToken(); out = await send();
+  }
+  if (ORDER.id === id) ORDER.saved = true;   // (not if the form was cleared to a new order meanwhile)
+  return out;
 }
 function saveMsg(kind, text){ const m = document.getElementById('save-msg'); m.className = `save-msg no-print ${kind}`; m.textContent = text; m.hidden = false; }
 /* Print only once SIMON has the order (Zach 2026-10-01, replacing 9/29's "print anyway").
@@ -2526,7 +2547,7 @@ window.print = function(){
    load (a blank pass is always refused). What prints is the notice, not the order. */
 window.addEventListener('beforeprint', ()=>{
   if (ORDER.printing || saving) return;
-  const t = tsCur; if (t){ tsCur = ''; setTimeout(()=>{ try { turnstile.reset(tsWidget); } catch(e){} }, 0); }
+  const t = ORDER.saved ? '' : tsCur; if (t){ tsCur = ''; setTimeout(()=>{ try { turnstile.reset(tsWidget); } catch(e){} }, 0); }
   const body = (()=>{ try { const b = orderPayload(); b.turnstile = t; return b; } catch(e){ return null; } })();
   if (body && body.items.length) fetch(SIMON_SAVE_URL, {method:'POST', mode:'cors', keepalive:true,
     headers:{'Content-Type':'text/plain'}, body:JSON.stringify(body)}).catch(()=>{});
@@ -2582,7 +2603,7 @@ async function restoreOrder(o, key){
     if (st.room){ const r = byId(`${uid}-room`); r.value = st.room; if (st.roomManual) r.dataset.manual = '1'; }
   }
   updateLead();
-  ORDER.id = o.id; ORDER.token = key; byId('order-no').textContent = `Order ${o.id}`;
+  ORDER.id = o.id; ORDER.token = key; ORDER.saved = true; byId('order-no').textContent = `Order ${o.id}`;
   V4.added = new Set(v4Items().map(v4Uid));   // reopened pieces are already on the order
   V4.cur = ''; V4.step = 'review'; v4Render(); queuePage2();
   saveMsg(missing ? 'bad' : 'ok', missing
