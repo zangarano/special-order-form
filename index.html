@@ -1529,6 +1529,14 @@ function secArrange(pcs, gk){
   const floats = pcs.filter(isFloat); pcs = pcs.filter(p=>!isFloat(p));
   /* England Tyler (1Q00) is fully modular — Zach 2026-10-07: no layout rules, nothing blocks printing */
   const tyler = isTyler(pcs[0]);
+  /* Bassett Beckham (2676): a corner chair can end a run — Zach 2026-11-27, corner + armless + corner is valid.
+     An end corner is drawn as an end cap (back along the top and the outer side), not a turn. */
+  const beckham = !!pcs.length && pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k);
+  const capEnds = seq => {
+    seq = seq.map(p=>({...p})); const n = seq.length;
+    if (n>1) [0, n-1].forEach((i, side)=>{ const p = seq[i]; if (p.corner && !p.cornerSofa && p.half!=='corner') { p.corner = false; p.cap = true; p.ov = {...(p.ov||{}), arms: side ? 'capR' : 'capL'}; } });
+    return seq;
+  };
   const single = pcs.length===1 && armsFor(pcs[0].e)==='both';
   const Ls = pcs.filter(p=>endSide(p.e)==='L'), Rs = pcs.filter(p=>endSide(p.e)==='R');
   const mids = pcs.filter(p=>!endSide(p.e)), corners = pcs.filter(p=>p.corner || p.cornerSofa);
@@ -1564,7 +1572,7 @@ function secArrange(pcs, gk){
   const build = ids => {
     const seq = [...Ls.slice(0,1), ...ids.map(id=>mids.find(p=>p.id===id)), ...Rs.slice(-1)].flatMap(halves);
     const out = seq.map(p=> /Cuddler/i.test(p.e.d) ? {...p, ov:{...(p.ov||{}), join: jd || p.D*0.75}} : p);
-    return tyler ? tylerize(out) : out;
+    return tyler ? tylerize(out) : beckham ? capEnds(out) : out;
   };
   /* order rules — these can be fixed by dragging, so the rearrange bar stays up */
   const openOK = pcs.length && ((pcs[0].x.brand==='England' && /^1Q00/i.test(pcs[0].k)) || (pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k)));
@@ -1604,6 +1612,11 @@ function secArrange(pcs, gk){
   const sig = mids.map(p=>p.id).sort().join('|');
   if (st.sig!==sig){
     st.sig = sig;
+    /* Beckham with no arm ends: corner chairs go to the ends first (corner + armless + corner) — the rep can drag */
+    if (beckham && !Ls.length && !Rs.length){
+      const cs = mids.filter(p=>p.corner), rest = mids.filter(p=>!p.corner);
+      if (cs.length >= 2) known = [cs[0], ...rest, ...cs.slice(1)].map(p=>p.id);
+    }
     if (orderErrors(build(known)).length){
       const cs = mids.filter(p=>p.corner), con = mids.filter(isCon), seats = mids.filter(p=>!p.corner && !isCon(p));
       const groups = Array.from({length: cs.length+1}, ()=>[]);
