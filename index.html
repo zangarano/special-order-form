@@ -300,6 +300,8 @@ const BRANDS = {
     {id:'finish', label:'Finish / stain', span:6},
     {id:'hardware', label:'Hardware', span:6},
   ],
+  /* Lancer Built For Me: every piece is a SKU in skus.js (BFM- fabric, BFML- leather) — pick the piece to get its choices */
+  'Lancer': [],
 };
 
 /* Display text for option codes: clean names; La-Z-Boy keeps its shorthand code up front (W2, SW, H1…) */
@@ -307,6 +309,9 @@ const PRETTY = {
   'LOUNGE-SEAT':'Lounge Seat','SUPPORT-SEAT':'Support Seat','BLDOWN-SEAT':'Blend Down Seat','PREMIER-SEAT':'Premier Seat',
   'LOUNGE-BACK':'Lounge Back','BLDOWN-BACK':'Blend Down Back','PREMIER-BACK':'Premier Back',
   'NONE':'No Nailhead','NONE - One Finish':'No two-tone','NONE - Wood Seat':'No fabric (wood seat)','ABNAIL':'Antique Brass Nailhead','NKNAIL':'Nickel Nailhead','OBNAIL':'Oiled Bronze Nailhead',
+  /* Lancer Built For Me */
+  'NONE - No Tacks':'No tacks','Tacks - Light Speckled':'Light Speckled tacks','Tacks - Old Gold':'Old Gold tacks','Tacks - Brass':'Brass tacks',
+  'Tacks - Dark Speckled':'Dark Speckled tacks','Tacks - Black Nickel':'Black Nickel tacks','Tacks - Pewter':'Pewter tacks',
 };
 function pretty(o){
   if (PRETTY[o]) return PRETTY[o];
@@ -321,9 +326,10 @@ function pretty(o){
 /* ---------- Lead times by brand: edit here. Blank = no autofill for that brand ---------- */
 const LEAD_TIMES = {
   'La-Z-Boy': '6–8 weeks',
-  'Bassett':  '4–6 weeks',
+  'Bassett':  '6–8 weeks',
   'England':  '4 weeks',
   'Archbold': '6–8 weeks',
+  'Lancer':   '6–8 weeks',
   };
 
 /* Fill lead time from the brands on the order (longest wins). A rep's manual edit sticks. */
@@ -447,14 +453,18 @@ const OPT_LABELS = {ContourSeat:'Contour cushion', SwivelBase:'Swivel base', Han
   RemoteChoice:'Remote', WirelessRemote:'Remote', PowerBundle:'Power bundle', BassettCushio:'Seat cushion', BassettBack:'Back cushion',
   BassettNail:'Nailhead', BassettFeet:'Feet finish',
   Finish:'Finish', TwoTone:'Two-tone finish', Hardware:'Hardware', Fabric:'Headboard fabric',
-  EngCushion:'Seat cushion', EngFrame:'Frame'};
+  EngCushion:'Seat cushion', EngFrame:'Frame',
+  BFMDepth:'Seat depth', BFMArm:'Arm', BFMBack:'Back', BFMLeg:'Leg', BFMFinish:'Leg color', BFMFoam:'Cushion foam', BFMTack:'Nailhead tacks'};
 /* England leather covers carry a tier word instead of a grade letter */
 const isTier = g => /^(Prime|Choice|Select)$/.test(g||'');
 const gradeText = g => g ? (isTier(g) ? `${g} leather` : `Grade ${g}`) : '';
 const SKU_INDEX = {};
 if (HAS_SKUS) Object.keys(SKUS).forEach(k=>SKU_INDEX[k.toUpperCase().replace(/[^A-Z0-9]/g,'')] = k);
+/* exact code first: Lancer BFM-LS (LF 1 Arm Sofa) and BFML-S (leather sofa) only differ by where the dash is */
+const SKU_EXACT = {};
+if (HAS_SKUS) Object.keys(SKUS).forEach(k=>SKU_EXACT[k.toUpperCase().trim()] = k);
 function findSku(v, brand){
-  const k = HAS_SKUS ? SKU_INDEX[v.toUpperCase().replace(/[^A-Z0-9]/g,'')] : null;
+  const k = HAS_SKUS ? (SKU_EXACT[v.toUpperCase().trim()] || SKU_INDEX[v.toUpperCase().replace(/[^A-Z0-9]/g,'')]) : null;
   return k && (!brand || SKUS[k].b===brand) ? k : null;
 }
 
@@ -492,6 +502,7 @@ function skuFields(key, uid){
     const set = COVER_SETS[e.c];
     let types;
     if (e.b==='La-Z-Boy'){ const have = new Set(set.map(lzbTier)); types = BRANDS['La-Z-Boy'][0].options.filter(t=>have.has(t)); }
+    else if (e.b==='Lancer') types = [/^BFML-/.test(key) ? 'Leather' : 'Fabric'];
     else types = [set.some(c=>COVER_GRADES[c] && (+COVER_GRADES[c]>=50 || isTier(COVER_GRADES[c]))) ? 'Leather' : 'Fabric'];
     g.appendChild(field({id:'coverType',label:'Cover type',type:'select',span:e.b==='La-Z-Boy'?2:1,options:types},uid));
     /* Cover: type-ahead from this SKU's real covers only; anything else is rejected */
@@ -569,6 +580,15 @@ function skuFields(key, uid){
   Object.entries(e.o||{}).forEach(([t,codes])=>{
     g.appendChild(field({id:`opt-${t}`,label:OPT_LABELS[t]||t,type:'select',span:2,options:codes},uid));
   });
+  /* Lancer: a skirted leg is the S (Skirted) finish, and S only goes with a skirted leg — keep the two in step */
+  if (e.b==='Lancer'){
+    const leg = g.querySelector(`#${uid}-opt-BFMLeg`), fin = g.querySelector(`#${uid}-opt-BFMFinish`);
+    if (leg && fin){
+      const SK = '1 - Skirted', SF = 'S - Skirted', hasSF = [...fin.options].some(o=>o.value===SF);
+      leg.addEventListener('change',()=>{ if (leg.value===SK && hasSF) fin.value = SF; else if (fin.value===SF) fin.value = ''; });
+      fin.addEventListener('change',()=>{ if (fin.value===SF) leg.value = SK; else if (leg.value===SK) leg.value = ''; });
+    }
+  }
   if (!g.children.length){
     /* No SKU-level data: fall back to the brand's general fields for La-Z-Boy only.
        Bassett pieces with no data are fixed-cover; England ones are -STK stock pieces, tables,
@@ -1397,7 +1417,7 @@ function armsFor(e){
   if (/Armless/i.test(d)) return 'none';
   return 'both';
 }
-const isCornerSofa = e => /Corner Sofa|w\/ Corner/i.test(e.d);   // an arm end with the corner built in (England -63/-64, Bassett Carolina -66/-67)
+const isCornerSofa = e => /Corner Sofa|Corner Loveseat|w\/ Corner/i.test(e.d);   // an arm end with the corner built in (England -63/-64, Bassett Carolina -66/-67)
 const isCorner = e => /Corner|Wedge/i.test(e.d) && !isCornerSofa(e);
 const isTyler = p => p && p.x && p.x.brand==='England' && /^1Q00/i.test(p.k);
 /* which END of a sectional a piece belongs on: 'L' = left end, 'R' = right end (as you face it), null = anywhere */
@@ -1509,6 +1529,7 @@ function isSecPiece(e){
   return /\b(LAF|RAF|LF|RF|LSS|RSS)\b|Arm Facing|Arm Sitting|Corner|Wedge|Armless|Bumper|Cuddler|Console/i.test(e.d);
 }
 function seriesKey(brand, k){
+  if (brand==='Lancer') return k.split('-')[0];   // all Built For Me pieces (BFM / BFML) build one sectional
   const c = k.toUpperCase().replace(/[^A-Z0-9]/g,'');
   if (brand==='La-Z-Boy'){ const m = c.match(/(\d{3})(?!.*\d)/); return m ? m[1] : c.slice(-3); }   // e.g. Storis key "X4Q521Power" → 521
   if (brand==='Bassett') return k.split('-')[0];
@@ -1723,6 +1744,31 @@ function sectionalSVG(pieces, s, flip, force, floats, fside){
   const svg = `<svg class="piece-svg" viewBox="${(minX*s-2).toFixed(1)} ${(minY*s-2-d.top).toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}" width="${vw.toFixed(1)}" height="${vh.toFixed(1)}" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round">${body}${d.svg}</g></svg>`;
   return {svg, W, H};
 }
+/* ---------- Lancer Built For Me sizes follow the rep's picks (book p.3.1–3.2) ----------
+   LANCER_SIZES (skus.js) = [length with Panel/Sock/Flared/Key arm, length with Track/Cigar arm, depth at a 21" seat, height].
+   A 23" seat adds 2" of depth and a 25" seat 4"; corner pieces grow both ways. Ottomans don't change. Every item of the
+   same piece takes the same picks (matching pieces share selections), so the size is set per SKU in DIMS. */
+const LANCER_CORNER = /^(CL|CR|CA|CB|WE|PW)$/;
+function lancerSize(key, uid){
+  if (typeof LANCER_SIZES==='undefined') return null;
+  const code = key.replace(/^BFML?-/,''), z = LANCER_SIZES[code]; if (!z) return null;
+  const v = id => (document.getElementById(`${uid}-opt-${id}`)||{}).value || '';
+  const narrow = /^(4|6) /.test(v('BFMArm')), dep = v('BFMDepth').match(/^L?([123]) /), add = dep ? (+dep[1]-1)*2 : 0;
+  const ott = /^(O|LOT)$/.test(code);
+  const W = (narrow ? z[1] : z[0]) + (LANCER_CORNER.test(code) && !ott ? add : 0), D = z[2] + (ott ? 0 : add);
+  return [W, D, z[3]];
+}
+function lancerSync(){
+  [...itemsEl.querySelectorAll('.item')].forEach(it=>{
+    const uid = it.querySelector('select[id$="-brand"]').id.replace(/-brand$/,'');
+    const key = findSku((document.getElementById(`${uid}-style`)||{}).value||''); if (!key || SKUS[key].b!=='Lancer') return;
+    const z = lancerSize(key, uid); if (!z) return;
+    DIMS[key] = z;
+    const d = document.getElementById(`${uid}-dims`); if (d) d.value = `${z[0]}"W × ${z[1]}"D × ${z[2]}"H`;
+  });
+}
+document.addEventListener('change', e=>{ if (/-opt-(BFMArm|BFMDepth)$/.test(e.target.id||'')) lancerSync(); });
+
 /* translate()/rotate() are written in inches; convert the translate part to px */
 function scaleT(t, s){ return t.replace(/translate\(([-\d.]+),([-\d.]+)\)/, (m,a,b)=>`translate(${(+a*s).toFixed(1)},${(+b*s).toFixed(1)})`); }
 function upholsterySVG(k, s, ov){
@@ -1787,6 +1833,7 @@ function drawingFor(x, s){
   return x.brand==='Archbold' ? pieceSVG(x.key, s) : upholsterySVG(x.key, s, {cb: x.opts.some(o=>/^Power bundle: CB\b/.test(o))});
 }
 function renderPage2(){
+  lancerSync();
   const host = document.getElementById('page2'); if (!host) return;
   const items = [...itemsEl.querySelectorAll('.item')].map(itemSnapshot).filter(Boolean);
   host.hidden = !items.length; if (!items.length){ host.innerHTML=''; return; }
@@ -1936,6 +1983,7 @@ window.addEventListener('beforeprint', renderPage2);
 /* which set a piece belongs to: La-Z-Boy by its 3-digit series, Bassett by its style number (3849 = Carolina Track Arm),
    England by collection name — England numbers a set's sofa / loveseat / chair differently (Monroe 1435 / 1436 / 1434) */
 function setKey(b, k){
+  if (b==='Lancer') return b+'|'+k.split('-')[0];
   if (b==='England'){ const w = ((SKUS[k]||{}).d||'').split(' ')[0]; if (w && !/^(EZ|Rocker|Reclining)$/i.test(w)) return b+'|'+w; }
   return b+'|'+seriesKey(b, k);
 }
@@ -2288,6 +2336,8 @@ function v4Describe(uid){
     const L = v4Label(f); if (/^(collection|bed size|build as)$/i.test(L)) return;
     let v = get(f); if (v4Skip(v)) return;
     if (/^yes$/i.test(v)) { l3.push(L.replace(/\s*\(.*\)$/,'')); return; }
+    const LW = brand==='Lancer' && {'seat depth':'seat','arm':'arm','back':'back','leg':'leg','leg color':'legs','cushion foam':'cushions'}[L.toLowerCase()];
+    if (LW){ const m = v.match(/^([A-Z0-9]{1,3}) [–-] (.+)$/); l3.push(m ? `${m[2]} ${LW} (${m[1]})` : `${v} ${LW}`); return; }
     v = v4Code(v);
     if (/^hardware$/i.test(L)) v += ' hardware'; else if (/^feet/i.test(L)) v += ' feet'; else if (/^arm style$/i.test(L)) v = v.toLowerCase();
     l3.push(v);
