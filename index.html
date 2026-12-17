@@ -1420,6 +1420,7 @@ function armsFor(e){
 const isCornerSofa = e => /Corner Sofa|Corner Loveseat|w\/ Corner/i.test(e.d);   // an arm end with the corner built in (England -63/-64, Bassett Carolina -66/-67)
 const isCorner = e => /Corner|Wedge/i.test(e.d) && !isCornerSofa(e);
 const isTyler = p => p && p.x && p.x.brand==='England' && /^1Q00/i.test(p.k);
+const isScottie = p => p && p.x && p.x.brand==='England' && /^9F00/i.test(p.k);
 /* which END of a sectional a piece belongs on: 'L' = left end, 'R' = right end (as you face it), null = anywhere */
 function endSide(e){
   const d = e.d;
@@ -1524,7 +1525,7 @@ function pieceBody(P, e, W, D, k, ov){
 const sizeOf = k => { const d = DIMS[k]; if (!d) return null; const W = typeof d[0]==='number' ? d[0] : parseFloat(d[0]); return W && d[1] ? [W, d[1]] : null; };
 /* Is this a sectional piece (joins to others) rather than a stand-alone sofa/chair? */
 function isSecPiece(e){
-  if (/^Tyler Large Ottoman|Floating Ottoman Chaise/i.test(e.d)) return true;   // Tyler ottoman extends a leg; Collegedale -25 floats in front of an end   // Tyler tear sheet: the ottoman extends a leg
+  if (/^(Tyler|Scottie) Large Ottoman|Floating Ottoman Chaise/i.test(e.d)) return true;   // Tyler ottoman extends a leg; Collegedale -25 floats in front of an end   // Tyler tear sheet: the ottoman extends a leg
   if (/w\/ Console/i.test(e.d)) return false;          // e.g. La-Z-Boy "Reclining Loveseat w/ Console" is a stand-alone piece
   return /\b(LAF|RAF|LF|RF|LSS|RSS)\b|Arm Facing|Arm Sitting|Corner|Wedge|Armless|Bumper|Cuddler|Console/i.test(e.d);
 }
@@ -1550,6 +1551,9 @@ function secArrange(pcs, gk){
   const floats = pcs.filter(isFloat); pcs = pcs.filter(p=>!isFloat(p));
   /* England Tyler (1Q00) is fully modular — Zach 2026-10-07: no layout rules, nothing blocks printing */
   const tyler = isTyler(pcs[0]);
+  /* England Scottie (9F00), price book 10/22/26 p.52: same building blocks as Tyler (end-cap wedges, ottoman legs,
+     open armless ends), but impossible layouts still block printing */
+  const scottie = isScottie(pcs[0]), modular = tyler || scottie;
   /* Bassett Beckham (2676): a corner chair can end a run — Zach 2026-11-27, corner + armless + corner is valid.
      An end corner is drawn as an end cap (back along the top and the outer side), not a turn. */
   const beckham = !!pcs.length && pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k);
@@ -1566,7 +1570,7 @@ function secArrange(pcs, gk){
   if (Ls.length > 1 && Ls.length===Rs.length) errors.push(`Looks like ${Ls.length} sectionals of the same series in one room. Set the Room on the second one's pieces to a different room (e.g. Family Room) so each is drawn on its own.`);
   else if (Ls.length > 1) errors.push(`${Ls.length} left-end pieces (${names(Ls)}). A sectional has only one left end — the arm on the left as you face it.`);
   if (Rs.length > 1 && Ls.length!==Rs.length) errors.push(`${Rs.length} right-end pieces (${names(Rs)}). A sectional has only one right end — the arm on the right as you face it.`);
-  if (corners.length > 2 && !tyler) errors.push(`${corners.length} corner pieces — a sectional can turn at most twice.`);
+  if (corners.length > 2 && !modular) errors.push(`${corners.length} corner pieces — a sectional can turn at most twice.`);
   if (!single) pcs.filter(p=>armsFor(p.e)==='both').forEach(p=>errors.push(`${p.k} has arms on both sides, so it can't join a sectional.`));
   /* a corner sofa is an arm end with the corner built in: LAF = [sofa part][corner], RAF = [corner][sofa part] */
   const halves = p => {
@@ -1583,7 +1587,15 @@ function secArrange(pcs, gk){
   const tylerize = seq => {
     seq = seq.map(p=>({...p}));
     const n = seq.length;
-    [0, n-1].forEach((i, side)=>{ const p = seq[i]; if (n>1 && p.corner && !isOtt(p)) { p.corner = false; p.cap = true; p.ov = {...(p.ov||{}), arms: side ? 'capR' : 'capL'}; } });
+    [0, n-1].forEach((i, side)=>{ const p = seq[i]; if (n>1 && p.corner && !isOtt(p) && !(scottie && n===2 && isOtt(seq[1-i]))) { p.corner = false; p.cap = true; p.ov = {...(p.ov||{}), arms: side ? 'capR' : 'capL'}; } });
+    if (scottie){
+      /* an ottoman past a leg seat sits beside the leg, in front of the run (-10,-39,-22,-39,-39,-22,-10 = 156 × 78) */
+      const cs = seq.map((p,i)=>p.corner ? i : -1).filter(i=>i>=0);
+      const between = cs.length===2 ? seq.slice(cs[0]+1, cs[1]).reduce((a,p)=>a+p.W,0) : 1e9;
+      const want = [0, n-1].filter((i,side)=> n>2 && isOtt(seq[i]) && cs.length && (side ? cs[cs.length-1] < n-2 : cs[0] > 1));
+      if (want.reduce((a,i)=>a+seq[i].W,0) <= between) want.forEach(i=>{ seq[i].nest = i ? 'R' : 'L'; });
+      return seq;
+    }
     /* the drawing can show at most two turns (an L or a U): any further wedges are drawn in line */
     seq.filter(p=>p.corner).slice(2).forEach(p=>{ p.corner = false; });
     /* two wedges side by side can't both turn — draw the second in line */
@@ -1593,15 +1605,15 @@ function secArrange(pcs, gk){
   const build = ids => {
     const seq = [...Ls.slice(0,1), ...ids.map(id=>mids.find(p=>p.id===id)), ...Rs.slice(-1)].flatMap(halves);
     const out = seq.map(p=> /Cuddler/i.test(p.e.d) ? {...p, ov:{...(p.ov||{}), join: jd || p.D*0.75}} : p);
-    return tyler ? tylerize(out) : beckham ? capEnds(out) : out;
+    return modular ? tylerize(out) : beckham ? capEnds(out) : out;
   };
   /* order rules — these can be fixed by dragging, so the rearrange bar stays up */
-  const openOK = pcs.length && ((pcs[0].x.brand==='England' && /^1Q00/i.test(pcs[0].k)) || (pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k)));
+  const openOK = pcs.length && (scottie || (pcs[0].x.brand==='England' && /^1Q00/i.test(pcs[0].k)) || (pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k)));
   const isCon = p => /Console/i.test(p.e.d);
   const isCh = p => /Chaise/i.test(p.e.d) && !/Sofa Chaise/i.test(p.e.d);
   const orderErrors = seq => {
     const e = [];
-    if (tyler){
+    if (modular){
       seq.forEach((p,i)=>{ if (isOtt(p) && i!==0 && i!==seq.length-1) e.push(`${p.k} (ottoman) goes at an end — drag it to the left or right end.`); });
       [0, seq.length-1].forEach(i=>{ const p = seq[i]; if (!p || !isOtt(p) || seq.length<2) return;
         const dir = i ? -1 : 1; let j = i+dir; while (j>=0 && j<seq.length && !seq[j].corner) j += dir;
@@ -1637,6 +1649,16 @@ function secArrange(pcs, gk){
     if (beckham && !Ls.length && !Rs.length){
       const cs = mids.filter(p=>p.corner), rest = mids.filter(p=>!p.corner);
       if (cs.length >= 2) known = [cs[0], ...rest, ...cs.slice(1)].map(p=>p.id);
+    }
+    if (scottie){
+      /* England's own layouts first: ottoman, wedge, seats, wedge, ottoman — wedges side by side only if entered that way on purpose */
+      const score = ids => { const q = build(ids); return orderErrors(q).length + (q.some((p,i)=>i && isCorner(p.e) && isCorner(q[i-1].e)) || (q.length===2 && q[0].corner && isOtt(q[1])) ? 0.5 : 0); };
+      const ot = mids.filter(isOtt), cs = mids.filter(p=>p.corner), rest = mids.filter(p=>!isOtt(p) && !p.corner && !isCon(p));
+      mids.filter(isCon).forEach((c,i)=>rest.splice(Math.min(rest.length, 1+i*2), 0, c));
+      const t = (Ls.length && Rs.length ? [...rest.slice(0, Math.floor(rest.length/2)), ...cs, ...rest.slice(Math.floor(rest.length/2))]
+        : Ls.length ? [...rest, ...cs, ...ot] : Rs.length ? [...ot, ...cs, ...rest]
+        : [ot[0], cs[0], ...rest, ...cs.slice(1), ...ot.slice(1)]).filter(Boolean).map(p=>p.id);
+      if (score(t) < score(known)) known = t;
     }
     if (orderErrors(build(known)).length){
       const cs = mids.filter(p=>p.corner), con = mids.filter(isCon), seats = mids.filter(p=>!p.corner && !isCon(p));
@@ -1690,7 +1712,8 @@ function planLayout(pieces, flip, force, sofaWall){
     /* a corner sofa (Bassett Carolina -66 + -41 = 93 × 94) keeps its sofa part on the wall */
     const sofaA = C.half==='corner' && (sofaWall || /Bassett/.test((C.x||{}).brand||'')) ? A.some(p=>p.half==='seg') : null;
     const leftOnWall = force ? force==='A' : (sofaA!==null ? sofaA : lzbCurve ? false : tie ? !curved : len(A) > len(B)) !== !!flip;
-    if (leftOnWall){ const x = runE(A, 0, 0); place.push({p:C, x, y:0, rot:0}); runS(B, x+C.W, C.W); }
+    const ottOnly = l => l.length===1 && /^Scottie Large Ottoman/.test(l[0].e.d);   // wedge + ottoman: the ottoman goes in front, not along the wall
+    if (ottOnly(A) && !B.length ? false : ottOnly(B) && !A.length ? true : leftOnWall){ const x = runE(A, 0, 0); place.push({p:C, x, y:0, rot:0}); runS(B, x+C.W, C.W); }
     else { place.push({p:C, x:0, y:0, rot:-90, corner:'TL'}); runN(A, 0, C.W+len(A)); runE(B, C.W, 0); }
   }
   else {
@@ -1702,6 +1725,7 @@ function planLayout(pieces, flip, force, sofaWall){
 }
 function sectionalSVG(pieces, s, flip, force, floats, fside){
   /* with a floating chaise, England's book keeps the corner sofa's sofa side on the wall (-28,-39,-63,-25 = 85 × 109) */
+  const nested = pieces.filter(p=>p.nest); pieces = pieces.filter(p=>!p.nest);
   const {place} = planLayout(pieces, flip, force, !!(floats && floats.length));
   const extra = [];   // floating ottoman chaises: drawn in front of a free end of the back run
   if (floats && floats.length){
@@ -1715,6 +1739,10 @@ function sectionalSVG(pieces, s, flip, force, floats, fside){
       const ov = Math.min(25, q.p.D*0.72), x = side==='L' ? q.x : q.x + q.p.W - f.W, y = q.p.D - ov;
       extra.push({f, x, y}); });
   }
+  nested.forEach(f=>{   // Scottie ottoman beside a leg, or in front of the end seat when that side runs along the wall
+    const q = place.find(q=>q.p===(f.nest==='L' ? pieces[0] : pieces[pieces.length-1])), run = Math.max(...place.filter(r=>r.rot===0 && !r.p.corner).map(r=>r.p.D), 0);
+    extra.push({f, y: q.rot===0 ? q.p.D : run, x: q.rot===0 ? (f.nest==='L' ? q.x : q.x + q.p.W - f.W) : q.rot===90 ? q.x - q.p.D - f.W : q.x + q.p.D, plain:true});
+  });
   const P = Pen(s); let body = '', minX=1e9, minY=1e9, maxX=-1e9, maxY=-1e9;
   const pts = [];
   place.forEach(({p, x, y, rot, corner})=>{
@@ -1727,14 +1755,14 @@ function sectionalSVG(pieces, s, flip, force, floats, fside){
     pts.push({box, p});
     let ov = p.ov;
     if (p.corner){   // how deep the pieces it joins are — a bigger corner gets a notched front so the fronts line up
-      const i = pieces.indexOf(p), nb = [pieces[i-1], pieces[i+1]].filter(q=>q && !q.corner);
+      const i = pieces.indexOf(p), nb = [pieces[i-1], pieces[i+1]].filter(q=>q && !q.corner && !/^Scottie Large Ottoman/.test(q.e.d));
       if (nb.length) ov = {...(ov||{}), jd: Math.max(...nb.map(q=>q.D))};
     }
     body += `<g transform="${scaleT(t, s)}">${pieceBody(P, p.e, p.W, p.D, p.k, ov)}</g>`;
   });
-  extra.forEach(({f,x,y})=>{
+  extra.forEach(({f,x,y,plain})=>{
     const box = [x, y, x+f.W, y+f.D]; minX=Math.min(minX,box[0]); minY=Math.min(minY,box[1]); maxX=Math.max(maxX,box[2]); maxY=Math.max(maxY,box[3]);
-    pts.push({box:[x, y+f.D*0.5, x+f.W, y+f.D], p:f});
+    pts.push({box: plain ? box : [x, y+f.D*0.5, x+f.W, y+f.D], p:f});
     body += `<g transform="${scaleT(`translate(${x},${y})`, s)}">${P.rect(0, 0, f.W, f.D, 'rx="2" style="fill:var(--paper)"')}${P.line(0, f.D, f.W, f.D, 'stroke-width="2.2"')}</g>`;
   });
   pts.filter(({p})=>!p.half || p.half==='seg').forEach(({box,p})=>{ body += `<g class="sec-lab">${P.text((box[0]+box[2])/2, (box[1]+box[3])/2 + 1.5, esc(p.k), 'font-size="8" paint-order="stroke" stroke="var(--paper)" stroke-width="3"')}</g>`; });
@@ -1872,6 +1900,22 @@ function renderPage2(){
       const all = us.flatMap(u=>u.items);
       us.slice(1).forEach(u=>units.splice(units.indexOf(u), 1));
       Object.assign(us[0], {items: all, mismatch: `These sectional pieces are from different series (${us.map(label).join(', ')}). One sectional has to be all one series${us.some(u=>/Arm/.test(label(u))) ? ' — the same arm style on every piece' : ''}. Change the pieces so they match, or set a different Room on the pieces of a second sectional.`});
+    });
+    /* Scottie: a large ottoman joins the sectional only where it can end a leg (an open end with a wedge to turn at);
+       any others are drawn on their own */
+    units.slice().forEach(u=>{
+      if (!u.items || u.mismatch || !/^Scottie /.test((SKUS[u.items[0].key]||{}).d||'')) return;
+      const q = x => Math.max(1, parseInt(x.qty)||1), n = re => u.items.filter(x=>re.test(SKUS[x.key].d)).reduce((a,x)=>a+q(x),0);
+      let room = Math.min((n(/\bLAF\b/) ? 0 : 1) + (n(/\bRAF\b/) ? 0 : 1), n(/Wedge/));
+      const keep = [], loose = [];
+      u.items.forEach(x=>{
+        if (!/Large Ottoman/.test(SKUS[x.key].d)) return keep.push(x);
+        const j = Math.min(room, q(x)); room -= j;
+        if (j) keep.push({...x, qty:String(j)});
+        if (q(x) > j) loose.push({...x, qty:String(q(x)-j)});
+      });
+      u.items = keep;
+      units.splice(units.indexOf(u) + (keep.length ? 1 : 0), keep.length ? 0 : 1, ...loose.map(x=>({single:x})));
     });
     units.forEach(u=>{ if (u.items && u.items.length===1){ u.single = u.items[0]; delete u.items; } });
     const ext = units.map(u=>{
