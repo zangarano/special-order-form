@@ -1858,7 +1858,7 @@ function drawingFor(x, s){
   if (typeof LAYOUTS==='undefined') return null;
   if (x.parts) return bedSVG(x.parts, s);
   if (!x.key) return null;
-  return x.brand==='Archbold' ? pieceSVG(x.key, s) : upholsterySVG(x.key, s, {cb: x.opts.some(o=>/^Power bundle: CB\b/.test(o))});
+  return x.brand==='Archbold' ? pieceSVG(x.key, s) : upholsterySVG(x.key, s, {cb: x.opts.some(o=>/^Power bundle: C[BCM]\b/.test(o))});
 }
 function renderPage2(){
   lancerSync();
