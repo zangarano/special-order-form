@@ -1447,7 +1447,7 @@ function pieceBody(P, e, W, D, k, ov){
   ov = ov || {};
   const arms = ov.arms || armsFor(e), withCon = /w\/ Console/i.test(e.d), ottoman = !withCon && /Ottoman|Console|Storage/i.test(e.d), back = ottoman ? 0 : Math.min(9, D*0.25), arm = 6;
   if (/Bumper/i.test(e.d)){   // open end: back only along the joined ~58%, no arm (Beckham booklet)
-    const b = Math.min(9, D*0.25), rightEnd = endSide(e)==='R', bw = W*0.58;
+    const b = Math.min(9, D*0.25), rightEnd = endSide(e)==='R', bw = W*(/Bumper Chaise/i.test(e.d) ? 0.5 : 0.58);   // England bumper chaise (-67/-68): half, per the book's component drawing
     return P.rect(0, 0, W, D) + P.rect(rightEnd ? 0 : W-bw, 0, bw, b) + P.line(0, D, W, D, 'stroke-width="2.2"');
   }
   if (/Cuddler/i.test(e.d)){
@@ -1611,7 +1611,7 @@ function secArrange(pcs, gk){
   /* order rules — these can be fixed by dragging, so the rearrange bar stays up */
   const openOK = pcs.length && (scottie || (pcs[0].x.brand==='England' && /^1Q00/i.test(pcs[0].k)) || (pcs[0].x.brand==='Bassett' && /^2676/.test(pcs[0].k)));
   const isCon = p => /Console/i.test(p.e.d);
-  const isCh = p => /Chaise/i.test(p.e.d) && !/Sofa Chaise/i.test(p.e.d);
+  const isCh = p => /Chaise/i.test(p.e.d) && !/Sofa Chaise|Bumper/i.test(p.e.d);   // England's own -64,-67 puts a bumper chaise right on the corner
   const orderErrors = seq => {
     const e = [];
     if (modular){
