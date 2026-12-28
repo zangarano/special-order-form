@@ -308,6 +308,7 @@ const BRANDS = {
 const PRETTY = {
   'LOUNGE-SEAT':'Lounge Seat','SUPPORT-SEAT':'Support Seat','BLDOWN-SEAT':'Blend Down Seat','PREMIER-SEAT':'Premier Seat',
   'LOUNGE-BACK':'Lounge Back','BLDOWN-BACK':'Blend Down Back','PREMIER-BACK':'Premier Back',
+  'PWR - Power Recline':'PWR – Power Recline',
   'NONE':'No Nailhead','NONE - One Finish':'No two-tone','NONE - Wood Seat':'No fabric (wood seat)','ABNAIL':'Antique Brass Nailhead','NKNAIL':'Nickel Nailhead','OBNAIL':'Oiled Bronze Nailhead',
   /* Lancer Built For Me */
   'NONE - No Tacks':'No tacks','Tacks - Light Speckled':'Light Speckled tacks','Tacks - Old Gold':'Old Gold tacks','Tacks - Brass':'Brass tacks',
@@ -453,7 +454,7 @@ const OPT_LABELS = {ContourSeat:'Contour cushion', SwivelBase:'Swivel base', Han
   RemoteChoice:'Remote', WirelessRemote:'Remote', PowerBundle:'Power bundle', BassettCushio:'Seat cushion', BassettBack:'Back cushion',
   BassettNail:'Nailhead', BassettFeet:'Feet finish', LZBControl:'Control panel',
   Finish:'Finish', TwoTone:'Two-tone finish', Hardware:'Hardware', Fabric:'Headboard fabric',
-  EngCushion:'Seat cushion', EngFrame:'Frame',
+  EngCushion:'Seat cushion', EngFrame:'Frame', EngPower:'Recline',
   BFMDepth:'Seat depth', BFMArm:'Arm', BFMBack:'Back', BFMLeg:'Leg', BFMFinish:'Leg color', BFMFoam:'Cushion foam', BFMTack:'Nailhead tacks'};
 /* England leather covers carry a tier word instead of a grade letter */
 const isTier = g => /^(Prime|Choice|Select)$/.test(g||'');
@@ -1989,7 +1990,7 @@ function sectionalCard(items, s){
     `<ol class="p2-pieces">${A.ordered.filter(p=>p.half!=='corner').concat(A.errors.length ? pcs.filter(p=>!A.ordered.includes(p)) : []).map(p=>`<li><b>${esc(p.k)}</b> ${esc(p.x.desc)}${optsSame ? '' : ' — '+esc(p.x.opts.join(' · '))}</li>`).join('')}</ol>`+
     (optsSame && first.opts.length ? `<div class="p2-opts">${first.opts.map(esc).join('<br>')}</div>` : '')+
     (pcs.some(p=>p.approx) ? `<div class="p2-warn">Rounded corner drawn at Trouper's proportions (46" sides on a 62" unit) — confirm for this collection</div>` : '')+
-    (england && pcs.some(p=>!(SEATS[p.k]) && !/Ottoman/i.test(p.e.d)) ? `<div class="p2-sub">Seat cushions not drawn on some pieces — no England tear sheet for this series yet.</div>` : '')+
+    (england && pcs.some(p=>!(SEATS[p.k]) && !/Ottoman|Storage Console/i.test(p.e.d)) ? `<div class="p2-sub">Seat cushions not drawn on some pieces — no England tear sheet for this series yet.</div>` : '')+
     (A.errors.length ? '' : A.warns.map(w=>`<div class="p2-warn">⚠ ${esc(w)}</div>`).join(''))+`</div>`;
 }
 /* drag / arrow / swap handlers for the sectional bar */
